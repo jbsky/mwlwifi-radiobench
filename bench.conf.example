@@ -1,0 +1,32 @@
+# Copy to bench.conf (git ignores it) and fill in.  One section for each band: remove the one that you do not use.
+# The hosts are what ssh takes, as root, without a password.
+
+[band 2]
+router = root@router            # the router under test
+phy = phy1                      # its 2.4 GHz radio, as "iw phy" names it
+radio = radio1                  # the same one in /etc/config/wireless
+chip = 88W8964                  # 88W8864: WRT1200AC, WRT1900AC, WRT1900ACS; 88W8964: WRT3200ACM, WRT32X
+client = root@client            # the machine that has the Wi-Fi client; it must reach nobody through this interface
+client_if = wlan0
+
+# All that follows is optional.
+country = US                    # used on both ends; the channels are 6 and 36
+#takes_radio = yes              # stop the access points of the radio for every row, and not only for those that change its channel
+#ht40 = no                      # 2.4 GHz only: the interfaces that stay on the radio are 20 MHz wide
+#client_phy = phy0              # the radio of the client does something else too: client_if is then added to this phy and removed at the end
+#client_injects = yes           # this client can send frames of its own in monitor mode: rows U-APSD and PS-Poll
+#client_reset = timeout 20 modprobe -r rt2800usb; modprobe rt2800usb       # run on the client when a row fails, before its second try
+#client_mesh_on = timeout 20 modprobe -r rt2800usb; modprobe rt2800usb nohwcrypt=1   # around the mesh row: an rt2800usb encrypts the group frames of a mesh wrongly
+#client_mesh_off = timeout 20 modprobe -r rt2800usb; modprobe rt2800usb
+#third_phy = phy2               # WRT3200ACM: its small radio, as a second client: rows "keys heard from outside"
+#ear = root@other phy0          # a third machine that hears the router, for the guard interval
+
+[band 5]
+router = root@router
+phy = phy0
+radio = radio0
+chip = 88W8964
+client = root@client
+client_if = wlan0
+country = US
+takes_radio = yes
