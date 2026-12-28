@@ -31,6 +31,43 @@ A client has faults of its own, so a RED row alone proves nothing.  Compare two 
 
 `KEEP=logs` keeps the logs of both ends for the RED rows.
 
+## The ideal bench
+
+What we would set up from the start, each line learned the hard way:
+
+- **The logs go to another machine.**  A router that freezes or restarts loses its own.  OpenWrt sends
+  them with syslog, to rsyslog, VictoriaLogs, Loki or any other:
+
+  ```sh
+  uci set system.@system[0].log_ip='192.0.2.10'	# the machine that keeps them
+  uci set system.@system[0].log_port='514'
+  uci set system.@system[0].log_proto='tcp'
+  uci commit system && /etc/init.d/log restart
+  ```
+
+  The router, the client and the third radio all send theirs, with their clocks set by NTP.  Then search
+  weeks of them at once for `timed out, return code` or `firmware stopped responding`, and look at what
+  the freezes have in common: the row, the time since the start, the firmware.
+- **The serial console is recorded all the time**, not opened after the fact: the last words of a kernel that
+  dies go there and nowhere else, the network is already gone.  A small machine beside the router keeps the
+  port open and sends each line to the same place as the logs, for example with a service that runs
+
+  ```sh
+  stty -F /dev/ttyUSB0 115200 raw -echo
+  cat /dev/ttyUSB0 | logger -n 192.0.2.10 -P 514 -T -t serial-router
+  ```
+
+  Nothing else may open the port meanwhile: two readers share the characters between them.
+- **The router can be cut from the mains** by a smart plug, since a restart does not reset the radios.
+- **It is reached by cable**, never through the radio under test.
+- **Two clients of different makes** on each band.  When both fail it is the router; when one does it may be
+  the client.  A client that runs the driver under test does not count.
+- **A third radio that only listens**, with the noise and the use of the channel written down every ten
+  seconds.
+- **It runs for more than 72 minutes** without a restart: the clock of the chip, 32 bits of microseconds,
+  goes back to zero after 71 minutes and 35 seconds.
+- **A known good version is tried the same day**, before and after the new one.
+
 ## What it does to your router
 
 It writes only in `/tmp`, uses addresses of its own (`02:fe:...`, `10.9.12.0/24`, `10.9.15.0/24`), a new key at each run, and removes its interfaces at the end, also when it is
