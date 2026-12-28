@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """foreign.py IFACE IP_ASKED [COUNT] - asks for an address (ARP) with the MAC of a machine that is not this interface, as a bridge does for what is behind it, and counts the
 answers sent back to that MAC.  Over a 4-address link they arrive; over an ordinary client link the access point drops the question.  Raw sockets, Python alone."""
 import socket

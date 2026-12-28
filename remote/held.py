@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """held.py DEV IP MAC N - on the router: N echo requests of 84 bytes to a client asleep.  The neighbour entry is fixed first, so that they wait in the
 firmware and not behind the ARP probes of the router.  (The ping and the ip of BusyBox take neither an interval below 1 s nor a neighbour.)"""
 import fcntl

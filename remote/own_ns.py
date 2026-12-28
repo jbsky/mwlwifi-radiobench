@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """own_ns.py PHY CMD... - on the router: runs CMD in a network namespace of its own that holds the radio PHY, so that its traffic to the router goes over the air
 instead of the loopback.  In there sysfs no longer shows the radio, so iw does not know its name: PHY_INDEX has its number.  The radio comes back by itself when CMD ends."""
 import os

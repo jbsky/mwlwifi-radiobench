@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """radiobench.py - what the mwlwifi driver announces for a radio, tried one row at a time with a Wi-Fi client on the other side.
 
   radiobench.py [-c FILE] [-b 2|5] [-l] [-k WORDS] [-o FILE.tsv] [-B FILE.tsv] [--force]

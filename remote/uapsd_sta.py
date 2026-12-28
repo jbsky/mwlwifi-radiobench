@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """uapsd_sta.py MON BSSID CLIENT SSID SP - a client with U-APSD made of injected frames, on the host of the client (row "U-APSD of a client").  It joins an open BSS, asks for
 U-APSD on its four access categories with SP frames at most in a service period, sleeps, says "asleep" on its output; one second later it sends a trigger (QoS Null), a second one, wakes, leaves.
 The router must have sent its frames meanwhile.  Output: what came in, one line per frame: the time, held | sp1 | sp2 | awake, the sequence number, more data, end of the service period.

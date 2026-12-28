@@ -68,9 +68,26 @@ What we would set up from the start, each line learned the hard way:
   goes back to zero after 71 minutes and 35 seconds.
 - **A known good version is tried the same day**, before and after the new one.
 
+## The clock that goes back to zero (88W8964)
+
+`clock/clockwrap.sh` shows in half a minute a freeze that takes 72 minutes to come by itself: the clock of
+the chip is put ten seconds before its zero while the radio is on without beacons, then the channel is
+changed.  The vendor's firmware and the open one up to 9.3.240.13 have the fault, 9.3.240.14 corrects it.
+It needs a driver built with `clock/fwmem.patch`, which reads and writes the memory of the firmware: for a
+test router only.
+
+```sh
+scp -O clock/clockwrap.sh root@router:/tmp/
+ssh root@router sh /tmp/clockwrap.sh phy0 radio0	# RED: restart the router
+```
+
 ## What it does to your router
 
 It writes only in `/tmp`, uses addresses of its own (`02:fe:...`, `10.9.12.0/24`, `10.9.15.0/24`), a new key at each run, and removes its interfaces at the end, also when it is
 interrupted by Ctrl-C.  It refuses to start when a station is connected to the radio, unless you add `--force`.
 
 It never raises the transmit power: the row that sets it only asks for 20 dBm and 5 dBm.
+
+## License
+
+GPL-2.0, as the driver: see [LICENSE](LICENSE).

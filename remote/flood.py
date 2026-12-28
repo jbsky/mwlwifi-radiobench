@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """flood.py ADDRESS SECONDS - on the router: small datagrams to ADDRESS (port 9), a broadcast one included, at most one every 300 us; prints how many went."""
 import socket
 import sys

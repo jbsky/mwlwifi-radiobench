@@ -1,0 +1,68 @@
+--- a/core.h
++++ b/core.h
+@@ -402,6 +402,7 @@
+ 	u8 led_blink_rate;
+ 
+ 	struct dentry *debugfs_phy;
++	u32 fwmem_addr, fwmem_len;	/* debug build */
+ 	int ra_aid;
+ 	int ba_aid;
+ 	int fixed_rate;
+--- a/debugfs.c
++++ b/debugfs.c
+@@ -1368,6 +1368,47 @@
+ MWLWIFI_DEBUGFS_FILE_WRITE_OPS(mcast_cts);
+ MWLWIFI_DEBUGFS_FILE_WRITE_OPS(wmmedcaap);
+ 
++/* Test builds only: "ADDR LEN" (hexadecimal, decimal), then read LEN words of
++ * the firmware's memory; "ADDR = VALUE" writes one.
++ */
++static int mwl_debugfs_fwmem_show(struct seq_file *s, void *data)
++{
++	struct mwl_priv *priv = s->private;
++	u32 v[64] = {};
++	int i, rc;
++
++	if (!priv->fwmem_len)
++		return 0;
++	rc = mwl_fwcmd_get_addr_value(priv->hw, priv->fwmem_addr, priv->fwmem_len, v, 0);
++	if (rc)
++		return rc;
++	for (i = 0; i < priv->fwmem_len; i++)
++		seq_printf(s, "%08x%c", v[i], i % 8 == 7 || i == priv->fwmem_len - 1 ? '\n' : ' ');
++	return 0;
++}
++
++static ssize_t mwl_debugfs_fwmem_write(struct file *file, const char __user *ubuf,
++				       size_t count, loff_t *ppos)
++{
++	struct mwl_priv *priv = mwl_debugfs_priv(file);
++	char b[64] = {};
++	u32 a, v[64] = {};
++	int rc;
++
++	if (count >= sizeof(b) || copy_from_user(b, ubuf, count))
++		return -EINVAL;
++	if (sscanf(b, "%x = %x", &a, &v[0]) == 2) {
++		rc = mwl_fwcmd_get_addr_value(priv->hw, a, 1, v, 1);
++		return rc ? rc : count;
++	}
++	if (sscanf(b, "%x %u", &a, &v[0]) != 2 || !v[0] || v[0] > 64)
++		return -EINVAL;
++	priv->fwmem_addr = a;
++	priv->fwmem_len = v[0];
++	return count;
++}
++DEFINE_SHOW_STORE_ATTRIBUTE(mwl_debugfs_fwmem);
++
+ void mwl_debugfs_init(struct mwl_priv *priv)
+ {
+ 	if (!priv->debugfs_phy)
+@@ -1375,6 +1416,7 @@
+ 						       priv->hw->wiphy->debugfsdir);
+ 
+ 	MWLWIFI_DEBUGFS_ADD_FILE(info);
++	MWLWIFI_DEBUGFS_ADD_FILE(fwmem);
+ 	if (priv->chip_type == MWL8964) {
+ 		struct pcie_priv *pcie_priv = priv->hif.priv;
+ 
