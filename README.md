@@ -12,6 +12,8 @@ It complements the KUnit tests of the driver, which need no card.
 - A Linux machine with a Wi-Fi client, reached by a cable: `hostapd`, `wpasupplicant`, `iw`, `iperf3`, `tcpdump`, `python3`.  NetworkManager must leave the interface alone
   (`nmcli device set wlan0 managed no`).
 - `ssh` as root to both, with a key.  They can be the machine you run it on: `root@localhost`.
+- The firewall of OpenWrt rejects what comes from the interfaces of the bench, and every row is then RED for its traffic.  Let them in until the next reload of the firewall
+  (found by neheb): `nft insert rule inet fw4 input iifname "bench*" accept`
 
 ## Run
 
