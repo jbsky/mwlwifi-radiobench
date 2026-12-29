@@ -754,8 +754,8 @@ def limits():
             rate, seen = received()
             if args == 'lgi-5':
                 long, short = guards()
-                if long or short:
-                    ok = ok and rate > 0.5 and long > 100 and not short
+                if long + short > 100 or short:         # fewer: the listener hears this client badly, it says nothing
+                    ok = ok and rate > 0.5 and not short
                     said.append(f'{name} {rate:.1f} (the ear hears {long} frames with it, {short} with the short one)')
                     continue
                 rate, seen = received(sent=True)                            # nobody else listens
