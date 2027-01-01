@@ -16,6 +16,7 @@ GREEN: joined with the ciphers asked for; 9 answers out of 10 to the router, whi
 encrypted and be understood), then 9 to the client; iperf3 both ways; and what the row says.  The commands newly refused by the firmware are listed when the driver counts them; a complaint of
 the kernel makes the row RED.  A row that fails is run a second time.  SKIP: one end cannot do it.
 A RED row says that something does not work between these two ends, not which one is wrong: run the same rows with another driver or firmware and compare (-B)."""
+import atexit
 import configparser
 import fcntl
 import gzip
@@ -69,6 +70,16 @@ PSK = secrets.token_hex(12)                             # a new key at each run,
 MON = 'benchm' + BAND
 CTL = tempfile.mkdtemp(prefix='radiobench-')
 SSH = ['ssh', '-o', 'ControlMaster=auto', '-o', f'ControlPath={CTL}/%C', '-o', 'ControlPersist=60', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=3']
+
+
+@atexit.register
+def close():
+    """the connections kept open for the run"""
+    for h in {ROUTER, CLIENT}:
+        subprocess.run(SSH + ['-O', 'exit', h], capture_output=True)
+    shutil.rmtree(CTL, ignore_errors=True)
+
+
 HZ = {}                                                 # the client: None, or its power save while a row runs
 
 
@@ -240,6 +251,9 @@ def heard():
     return int(m[1]) if m else 0
 
 
+notes = []      # what the last measure of traffic() found odd
+
+
 def mbps(o):
     try:
         return json.loads(o)['end']['sum_received']['bits_per_second'] / 1e6
@@ -258,14 +272,41 @@ def iperf(args, secs=3):
     return lim(secs + 8, f'iperf3 -c {NET}.1 -p {PORT} -t {secs} --connect-timeout 3000 {args}')
 
 
+def why(o):
+    """what iperf3 says of a measure that gave nothing: its error, or what it did for each second"""
+    try:
+        o = json.loads(o)
+    except ValueError:
+        return 'no answer from iperf3: ' + (' '.join(o.split())[:120] or 'nothing')
+    if o.get('error'):
+        return o['error']
+    return 'nothing came, KB for each second: ' + ' '.join(f"{i['sum']['bytes'] / 1e3:.0f}" for i in o.get('intervals', []))
+
+
 def rates(secs=3):
-    return [mbps(C(iperf(d + ' -J', secs), timeout=secs + 15)) for d in ('', '-R')]
+    """Mbit/s to the router and from it.  iperf3 refuses now and then a second measure right after the first ("unable to receive control message"), with any firmware: that one is made again on
+    the same link and counts.  When nothing came without an error, it stays a zero.  Both are told in notes"""
+    got = []
+    for d in ('', '-R'):
+        o = C(iperf(d + ' -J', secs), timeout=secs + 15)
+        rate = mbps(o)
+        if not rate:
+            link = ' '.join(re.findall(r'(?:tx retries|tx failed|signal|tx bitrate|inactive time):\s*([^\n]+)', R(f'for i in {AP} {STA} {MP}; do iw dev $i station dump 2>/dev/null; done')))
+            cause = why(o)
+            time.sleep(1)
+            again = mbps(C(iperf(d + ' -J', secs), timeout=secs + 15))
+            if not cause.startswith('nothing came'):
+                rate = again
+            notes.append(f"{'from' if d else 'to'} the router, again on the same link {again:.1f}, first 0: {cause}; link {link}")
+        got.append(rate)
+    return got
 
 
 def traffic(floor=1.0, dev=AP):
     down, up = pings(dev)
+    notes.clear()
     u, d = rates()
-    return down >= 9 and up >= 9 and u >= floor and d >= floor, f'ping {down}/10 {up}/10, {u:.1f} to the router {d:.1f} from it, Mbit/s'
+    return down >= 9 and up >= 9 and u >= floor and d >= floor, f'ping {down}/10 {up}/10, {u:.1f} to the router {d:.1f} from it, Mbit/s' + ''.join(f' [{n}]' for n in notes)
 
 
 def air(flt, secs, during=None, show=False, alone=False, raw=False):
@@ -668,9 +709,63 @@ def elements():
         f'; {down[0]:.1f} Mbit/s from the router, {down[1]:.1f} while its beacon changes {n} times, the client left {left} times')
 
 
+ONCE = {0, 1, 3, 5, 7, 11, 42, 45, 48, 50, 54, 59, 61, 70, 74, 127, 191, 192, 244}         # the elements of which a beacon or a probe response has one at most
+
+
+def inside(frame):
+    """the numbers of the elements of a beacon or of a probe response"""
+    k, ids = 36, []
+    while k + 2 <= len(frame) and k + 2 + frame[k + 1] <= len(frame):
+        ids.append(frame[k])
+        k += 2 + frame[k + 1]
+    return ids
+
+
+def once():
+    """the host, the driver and the firmware all write in the beacons and in the probe responses: no element may be there twice, and at 2.4 GHz the ERP element is in each"""
+    ok, said = True, []
+    for kind, during in ('beacon', None), ('probe-resp', lambda: C(f'for i in 1 2 3; do iw dev {CIF} scan freq {FREQ} ssid radiobench > /dev/null 2>&1; done')):
+        got = [inside(f) for f in air(f'type mgt subtype {kind} and wlan addr2 {BSSID}', 4, during, raw=2000)]
+        half = len(got) / 2                     # the last bytes, the checksum, may look like an element now and then
+        twice = [i for i in sorted(ONCE) if sum(ids.count(i) > 1 for ids in got) > half]
+        erp = BAND == '5' or sum(42 in ids for ids in got) > half
+        ok = ok and bool(got) and not twice and erp
+        said.append(f'{len(got)} {"beacons" if kind == "beacon" else "probe responses"}, ' + (f'element {" ".join(map(str, twice))} twice' if twice else 'nothing twice') + ('' if erp else ', no ERP element'))
+    return ok, '; '.join(said)
+
+
+def beside():
+    """another access point starts on the same radio, then stops, then a client interface comes and goes, each with an address of its own: the client that was there before must still be
+    heard at each step"""
+    two, lost, e = AP + '_b', [], ''
+    conf = f'interface={two}\ndriver=nl80211\nhw_mode={MODE}\ncountry_code={COUNTRY}\n{USUAL}\nssid=radiobench-b\nwmm_enabled=1\n{WPA2}\n'
+    add = lambda dev, kind, addr: R(f'iw phy {PHY} interface add {dev} type {kind}; ip link set {dev} address {addr}; ip link set {dev} up')
+    steps = {'interface added': lambda: add(two, '__ap', BSSID[:-2] + '1b'),
+             'access point started': lambda: start(ROUTER, 'two', 'hostapd -t', conf),
+             'access point stopped': lambda: stop(ROUTER, 'two'),
+             'interface removed': lambda: R(f'iw dev {two} del'),
+             'client interface added': lambda: add(STA, 'managed', OWN),
+             'client interface removed': lambda: R(f'iw dev {STA} del')}
+    try:
+        for name, step in steps.items():
+            step()
+            if name == 'access point started' and 'AP-ENABLED' not in (o := until(ROUTER, 'two', 'AP-ENABLED|AP-DISABLED|rror', 12)):
+                e = 'the second access point does not start: ' + ' | '.join(o.strip().splitlines()[-2:])[:170]
+                break
+            down, up = pings()
+            if down < 9 or up < 9:
+                lost.append(f'{name}: ping {down}/10 {up}/10')
+    finally:
+        stop(ROUTER, 'two')
+        R(f'for i in {two} {STA}; do iw dev $i del 2>/dev/null; done')
+    left = C(f'grep -c CTRL-EVENT-DISCONNECTED {D}/sta.log').strip()
+    return not lost and not e and left == '0', (e or '; '.join(lost) or f'heard at each of the {len(steps)} steps') + f', the client left {left} times'
+
+
 def asked_again():
-    """hostapd asks the client who it is again every 8 s, which ends with new pairwise keys: at each second of a transfer, in one direction then in the other, something must still pass"""
-    said, ok = [], True
+    """hostapd asks the client who it is again every 8 s, which ends with new pairwise keys: at each second of a transfer, in one direction then in the other, something must still pass.  And the client must
+    aggregate again after them: when it does not, the rate stays at a tenth of what it was until the client joins again"""
+    said, mean, ok = [], [], True
     for way, arg in (('to the router', ''), ('from it', '-R')):
         n0 = int(R(f'grep -c "pairwise key handshake completed" {D}/ap.log') or 0)
         o = C(iperf(f'-J {arg}', 28), timeout=60)
@@ -680,8 +775,12 @@ def asked_again():
         except (ValueError, KeyError):
             each = []
         idle = sum(x < 0.1 for x in each)
+        mean.append(sum(each) / max(len(each), 1))
         ok = ok and n >= 2 and len(each) >= 25 and idle <= 2
-        said.append(f'{way} {sum(each) / max(len(each), 1):.1f} Mbit/s, {idle} s of {len(each)} without anything, {n} new keys')
+        said.append(f'{way} {mean[-1]:.1f} Mbit/s, {idle} s of {len(each)} without anything, {n} new keys')
+    after = mbps(C(iperf('-J', 5), timeout=30))
+    ok = ok and after > .5 * mean[0]
+    said.append(f'to the router again {after:.1f} Mbit/s')
     left = C(f'grep -c CTRL-EVENT-DISCONNECTED {D}/sta.log').strip()
     return ok and left == '0', '; '.join(said) + f'; the client left {left} times'
 
@@ -758,7 +857,7 @@ def limits():
                     ok = ok and rate > 0.5 and not short
                     said.append(f'{name} {rate:.1f} (the ear hears {long} frames with it, {short} with the short one)')
                     continue
-                rate, seen = received(sent=True)                            # nobody else listens
+                rate, seen = received(sent=True)                            # nobody else listens, or hears it
                 name += ', says the router'
             bad = [r for r in seen if not good(r)]
             ok = ok and rate > 0.5 and bool(seen) and not bad
@@ -909,7 +1008,7 @@ ROWS += [('keys heard from outside, both renewed', outside('\nwpa_group_rekey=1\
          ('keys heard from outside, client sent away', outside('', 20, f'for i in 1 2 3 4 5; do sleep 3; hostapd_cli -p {D}/ctl -i {AP} deauthenticate 02:fe:b3:77:21:5a > /dev/null; done'))]
 ROWS += [(f'packet numbers, {c}', nonces(c)) for c in ('GCMP', 'GCMP-256')]
 ROWS += [('setting RTS threshold', linked(rts)), ('setting transmit power', linked(power)), ('setting hidden name', linked(hidden, WPA2 + '\nignore_broadcast_ssid=1', net='scan_ssid=1\n ' + JOIN)),
-         ('beacon changed while the BSS runs', linked(elements)), ('rates chosen by the host', linked(limits)),
+         ('beacon changed while the BSS runs', linked(elements)), ('each element once in the beacon', linked(once)), ('another interface starts and stops', linked(beside)), ('rates chosen by the host', linked(limits)),
          ('WPA2-Enterprise, asked again every 8 s', enterprise),
          ('five classes of traffic in a row', linked(classes)),
          ('survey', linked(survey)), ('scan', linked(scan)), ('monitor', linked(monitor)), ('power save of a client', linked(asleep)), ('U-APSD of a client', uapsd), ('PS-Poll of a client', polled)]
@@ -1016,7 +1115,7 @@ def main(argv):
                 if ok is False:
                     kept(name)
                 clean()
-                text += f' (second try; first: {first[:110]})'
+                text += f' (second try; first: {first[:300]})'
             k = complaints()[k0:]
             if k:
                 ok, text = False, f'{text}; KERNEL: {len(k)} lines, {k[0][:110]}'
@@ -1045,10 +1144,4 @@ def main(argv):
 
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, lambda *x: sys.exit(143))        # stopped: both ends are cleaned all the same
-    try:
-        code = main(sys.argv[1:])
-    finally:
-        for h in {ROUTER, CLIENT}:
-            subprocess.run(SSH + ['-O', 'exit', h], capture_output=True)
-        shutil.rmtree(CTL, ignore_errors=True)
-    sys.exit(code)
+    sys.exit(main(sys.argv[1:]))

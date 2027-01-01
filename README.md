@@ -1,7 +1,7 @@
 # mwlwifi-radiobench
 
 Tries on a real router what the [mwlwifi](https://github.com/kaloz/mwlwifi) driver announces: every cipher, WPA3, protected management frames, client mode, mesh, power
-save, key renewal, each channel width, 16 access points, channel switch...  85 rows at 2.4 GHz and 71 at 5 GHz, each GREEN, RED or SKIP.
+save, key renewal, each channel width, 16 access points, channel switch...  87 rows at 2.4 GHz and 73 at 5 GHz, each GREEN, RED or SKIP.
 
 It complements the KUnit tests of the driver, which need no card.
 
@@ -32,6 +32,8 @@ A client has faults of its own, so a RED row alone proves nothing.  Compare two 
 ```
 
 `KEEP=logs` keeps the logs of both ends for the RED rows.
+
+`./test_radiobench.py` tries the judgement of the bench itself on made-up answers, in one second and without any device: run it after a change.
 
 ## The ideal bench
 
