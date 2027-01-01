@@ -3,6 +3,8 @@
 Tries on a real router what the [mwlwifi](https://github.com/kaloz/mwlwifi) driver announces: every cipher, WPA3, protected management frames, client mode, mesh, power
 save, key renewal, each channel width, 16 access points, channel switch...  87 rows at 2.4 GHz and 73 at 5 GHz, each GREEN, RED or SKIP.
 
+`measure.py` then measures the radio, with the same settings: throughput, air time, rates, losses and processors, at both ends in one trial (see [below](#the-whole-picture-measurepy)).
+
 It complements the KUnit tests of the driver, which need no card.
 
 ## What you need
@@ -33,7 +35,49 @@ A client has faults of its own, so a RED row alone proves nothing.  Compare two 
 
 `KEEP=logs` keeps the logs of both ends for the RED rows.
 
-`./test_radiobench.py` tries the judgement of the bench itself on made-up answers, in one second and without any device: run it after a change.
+## The whole picture: measure.py
+
+A throughput alone does not say what holds it back.  `measure.py` takes at each run what the router, the client and the air say of it, and ends with what stands out:
+
+```sh
+./measure.py -b 5 -n master -o before.jsonl
+./measure.py -b 5 -n mine -o after.jsonl -B before.jsonl      # the two side by side
+./measure.py -b 5 -k 'A:4:down;A:16:down:50M'                 # runs of your choice
+```
+
+```
+run      name       n cl Mbit/s min-max    each dips% ping  p90 lost ... airTX% airRX% busy% ... dBm idleC% idleR% ... group MCS of the A-MPDUs sent, share, lossy = reports with 12 % lost or more
+A:1:down 9.3.2.12   2  A    473 473-474 473-473     0  8.5 11.8    0         46      4    50     -62     36     70        35 3SS MCS8 ht80 85% (lossy 3%), 3SS MCS7 ht80 6% (lossy 2%), ...
+A:1:down 9.3.240.15 2  A    646 626-666 646-646     3  8.2 12.9    0         72      5    76     -64     23     65        24 3SS MCS8 ht80 63% (lossy 3%), 3SS MCS7 ht80 20%, ...
+A:4:down 9.3.2.12   2  A    614 608-621 149-161     0 16.4 20.2    0         60      4    64     -62     24     60        36 3SS MCS8 ht80 89% (lossy 3%), 3SS MCS7 ht80 7%, ...
+A:4:down 9.3.240.15 2  A    713 704-721 177-179     0  8.6 18.6    0         76      6    81     -62     14     49        26 3SS MCS8 ht80 80% (lossy 2%), 3SS MCS8 ht80 lgi 14% (lossy 5%), ...
+A:4:up   9.3.240.15 2  A    715 711-720 141-236     0 15.1 20.8    0          4     66    71     -63      4     53         1 3SS MCS8 ht80 57% (lossy 17%), ...
+
+To look at:
+A:4:up 9.3.240.15 A: the client has a core at its limit: not a figure of the router
+```
+
+(Two firmwares of a WRT3200ACM with the same driver, at 5 GHz and 80 MHz, with a QCA9984 of 3 streams as the client, 1 January 2027; some columns left out.)
+
+| | |
+|---|---|
+| `run` | clients, connections and way: `A:4:down` is 4 connections from the router to the client |
+| `Mbit/s`, `min-max`, `each`, `dips%` | median of the runs, the slowest and the fastest; the slowest and the fastest connection; share of the half seconds under 70 % of the median |
+| `ping`, `p90`, `lost` | 50 pings a second during the run: median and 90th percentile in ms, number lost |
+| `rtx`, `rtt`, `cwnd` | TCP: segments sent again, round trip in ms, window in KB |
+| `airTX%`, `airRX%` | air time of the client, from the router and to it, as the driver counts it |
+| `busy%`, `sends%` | the channel: busy for anybody, busy with what the router sends |
+| `retry%`, `failed`, `dBm` | frames sent again by the router, given up, signal of the client |
+| `idleC%`, `idleR%` | what is left of the busiest core: client, router |
+| `dropsC`, `dropsQ`, `temp` | packets dropped by the client and by the queues of the router; its temperature |
+| `group`, `MCS...` | frames per A-MPDU, and the rates they went at, with those that lose (from `tx_hist` of the driver) |
+
+A busy core makes the figure one of the processor and not of the radio: the report says so.  It also names a client that is
+too near, that hears too much noise, or whose radio throws frames away.  The router itself sends and receives here, which costs it more than to forward for somebody behind it.
+
+## After a change of the bench
+
+`./test_radiobench.py` and `./test_measure.py` try the judgement and the figures on made-up answers, in one second and without any device.
 
 ## The ideal bench
 
@@ -87,10 +131,10 @@ ssh root@router sh /tmp/clockwrap.sh phy0 radio0	# RED: restart the router
 
 ## What it does to your router
 
-It writes only in `/tmp`, uses addresses of its own (`02:fe:...`, `10.9.12.0/24`, `10.9.15.0/24`), a new key at each run, and removes its interfaces at the end, also when it is
-interrupted by Ctrl-C.  It refuses to start when a station is connected to the radio, unless you add `--force`.
+Both programs write only in `/tmp`, use addresses of their own (`02:fe:...`, `10.9.12.0/24`, `10.9.15.0/24`), a new key at each run, and remove their interfaces at the end, also when they are
+interrupted by Ctrl-C.  They refuse to start when a station is connected to the radio, unless you add `--force`.
 
-It never raises the transmit power: the row that sets it only asks for 20 dBm and 5 dBm.
+They never raise the transmit power: the row that sets it only asks for 20 dBm and 5 dBm.
 
 ## License
 

@@ -91,5 +91,10 @@ for name, heard, want in (('heard all along', [(10, 10)] * 6, True), ('no longer
 names = [r[0] for r in rb.ROWS]
 check('names of the rows', sorted({x for x in names if names.count(x) > 1}), [])
 
+# a client that hears badly is named in a RED row
+for name, answer, want in (('a client that hears well', '\tnoise:\t\t-108 dBm\n', ''), ('too much noise', '\tnoise:\t\t-82 dBm\n', '; THE CLIENT hears -82 dBm of noise'), ('a card that does not say', '', '')):
+    rb.C = lambda c, **k: answer
+    check(name, rb.deaf(), want)
+
 print(f"test_radiobench: {f'{bad} FAIL of {n}' if bad else f'ok ({n} cases)'}")
 sys.exit(bool(bad))

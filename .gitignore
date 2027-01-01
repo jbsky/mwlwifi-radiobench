@@ -1,3 +1,4 @@
 bench.conf
 *.tsv
+*.jsonl
 __pycache__/

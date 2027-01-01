@@ -348,6 +348,15 @@ def level():
 WPA2 = 'wpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=' + PSK
 
 
+NOISE = -90     # dBm: above it, a radio hears badly.  One with a weak power supply went from -108 to -80 after an hour of work, and back once restarted
+
+
+def deaf():
+    """what to add to a RED row when the client hears too much noise: its radio, and not the router, may be the one that fails"""
+    m = re.search(r'noise:\s*(-\d+)', C(f"iw dev {CIF} survey dump | grep -A3 'in use'"))
+    return f'; THE CLIENT hears {m[1]} dBm of noise' if m and int(m[1]) > NOISE else ''
+
+
 def psk(proto, pairwise, group='', mgmt='WPA-PSK', more=''):
     return f'key_mgmt={mgmt}\n proto={proto}\n pairwise={pairwise}\n ' + (f'group={group}\n ' if group else '') + f'psk="{PSK}"\n {more}'
 
@@ -1058,12 +1067,8 @@ def tried(run):
         return False, f'the bench: {e!r}'[:160]
 
 
-def main(argv):
-    words = option('-k').split(';')
-    rows = [(n, f) for n, f in ROWS if any(re.search(w, n) for w in words)]
-    if '-l' in argv:
-        print('\n'.join(n for n, _ in rows))
-        return 0
+def ready(argv):
+    """both ends answer, have the programs and serve nobody else -> the lock on the client, held until the program ends"""
     if not R('echo there') or not C('echo there'):
         sys.exit(f'{ROUTER} or {CLIENT} does not answer to ssh without a password')
     for host, tools in (ROUTER, 'hostapd wpa_supplicant iperf3 tcpdump python3 iw'), (CLIENT, 'hostapd wpa_supplicant iperf3 tcpdump python3 iw'):
@@ -1077,6 +1082,39 @@ def main(argv):
     n = R(f'for i in $(ls /sys/class/ieee80211/{PHY}/device/net); do iw dev $i station dump; done | grep -c ^Station').strip()
     if n != '0' and '--force' not in argv:
         sys.exit(f'{n or "?"} station(s) on {PHY} of the router: nothing done (--force to run all the same)')
+    R(f'mkdir -p {D}')
+    C(f'mkdir -p {D}')
+    return held
+
+
+def versions():
+    """the first digits of the md5 of the firmware and of the module"""
+    return '/'.join((R(f'md5sum < {f}').split() + ['?'])[0][:8] for f in (f'/lib/firmware/mwlwifi/{CHIP}.bin', '/lib/modules/$(uname -r)/mwlwifi.ko'))
+
+
+def take():
+    """the radio for the bench alone"""
+    R(f'wifi down {RADIO}', timeout=60)
+    time.sleep(3)
+
+
+def leave(taken):
+    """both ends as they were"""
+    small_off()
+    clean()
+    R(f'kill $(cat {D}/iperf.pid) 2>/dev/null; iw phy {PHY} set rts off; rm -rf {D}')
+    C(f'kill $(cat {D}/iperf.pid) 2>/dev/null; rm -rf {D}; ' + (f'iw dev {CIF} del' if CPHY else f'iw dev {CIF} set type managed'))
+    if taken:
+        R(f'(wifi up {RADIO} < /dev/null > /dev/null 2>&1 &)')
+
+
+def main(argv):
+    words = option('-k').split(';')
+    rows = [(n, f) for n, f in ROWS if any(re.search(w, n) for w in words)]
+    if '-l' in argv:
+        print('\n'.join(n for n, _ in rows))
+        return 0
+    held = ready(argv)
     before = {}
     if option('-B'):
         for l in open(option('-B')):
@@ -1085,21 +1123,20 @@ def main(argv):
                 before[f[3]] = f[2]
     worse = []
     out = open(option('-o'), 'a') if option('-o') else None
-    fw = '/'.join((R(f'md5sum < {f}').split() + ['?'])[0][:8] for f in (f'/lib/firmware/mwlwifi/{CHIP}.bin', '/lib/modules/$(uname -r)/mwlwifi.ko'))
+    fw = versions()
     print(f'firmware/module {fw}, {len(rows)} rows', flush=True)
     server()
-    C(f'mkdir -p {D}')
     down, bad = False, 0
     try:
         for name, run in rows:
             if (name.startswith('radio') or TAKES) and not down:
-                R(f'wifi down {RADIO}', timeout=60)
-                time.sleep(3)
+                take()
                 down = True
             other_address()
             e0, k0, t0 = refused(), len(complaints()), time.time()
             ok, text = tried(run)
             if ok is False:
+                text += deaf()
                 kept(name)
             clean()
             if ok is False and not C('echo there'):
@@ -1113,6 +1150,7 @@ def main(argv):
                 first = text
                 ok, text = tried(run)
                 if ok is False:
+                    text += deaf()
                     kept(name)
                 clean()
                 text += f' (second try; first: {first[:300]})'
@@ -1129,12 +1167,8 @@ def main(argv):
                 out.write(f'{fw}\t{BAND}\t{v.strip()}\t{name}\t{text}\t{" ".join(new)}\n')
                 out.flush()
     finally:
-        small_off()
-        clean()
-        R(f'kill $(cat {D}/iperf.pid) 2>/dev/null; iw phy {PHY} set rts off; rm -rf {D}')
-        C(f'rm -rf {D}; ' + (f'iw dev {CIF} del' if CPHY else f'iw dev {CIF} set type managed'))
-        if down:
-            R(f'(wifi up {RADIO} < /dev/null > /dev/null 2>&1 &)')
+        leave(down)
+        held.close()
     print(f'{bad} RED')
     if before:
         print('GREEN before, RED now: ' + ('; '.join(worse) or 'nothing'))

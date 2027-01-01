@@ -1,4 +1,4 @@
-# The judgement of the bench, on made-up answers: no router, no client.
+# The judgement of the bench and its figures, on made-up answers: no router, no client.
 name: test
 on: [push, pull_request]
 permissions:
@@ -8,4 +8,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 test_radiobench.py
+      - run: python3 test_radiobench.py && python3 test_measure.py
